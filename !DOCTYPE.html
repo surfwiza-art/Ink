@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>互动祝贺卡</title>
+<style>
+  :root {
+    --red: #b74137;
+    --gold: #d4af37;
+    --morandi-bg: #d4cec9;
+    --morandi-primary: #7f7a76;
+    --paper: #fffaf0;
+    --ink: #3c3c3c;
+  }
+  body {
+    margin: 0; height: 100vh;
+    font-family: "PingFang SC","Microsoft YaHei",sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--morandi-bg);
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    overflow: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+  #container {
+    width: 90vw; max-width: 360px;
+    aspect-ratio: 3/4;
+    position: relative;
+    border-radius: 18px;
+    box-shadow: 0 8px 30px rgb(0 0 0 / 0.25);
+    cursor: pointer;
+    background:
+      linear-gradient(145deg, var(--red), var(--gold));
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #container.morandi {
+    background: var(--morandi-bg);
+    border: 2px solid var(--morandi-primary);
+    box-shadow: 0 8px 30px rgb(0 0 0 / 0.12);
+  }
+  #container.redgold {
+    color: var(--paper);
+  }
+  #card {
+    position: absolute;
+    inset: 0;
+    background: var(--paper);
+    color: var(--ink);
+    padding: 24px 20px 28px;
+    border-radius: 18px;
+    box-shadow: 0 12px 30px rgb(0 0 0 / 0.3);
+    display: none;
+    flex-direction: column;
+    justify-content: space-between;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  #card.show {
+    display: flex;
+  }
+  #card h1 {
+    margin: 0 0 12px 0;
+    font-weight: 700;
+    font-size: 1.5rem;
+    line-height: 1.3;
+  }
+  #card p {
+    font-size: 1.1rem;
+    line-height: 1.4;
+    white-space: pre-line;
+    flex-grow: 1;
+  }
+  #card .sig {
+    text-align: right;
+    font-size: 1rem;
+    margin-top: 16px;
+    font-style: italic;
+    color: #666;
+  }
+  #scratch {
+    position: absolute;
+    inset: 0;
+    border-radius: 18px;
+    background: #aaa;
+    display: none;
+    touch-action: none;
+  }
+  #scratch.show {
+    display: block;
+  }
+  #hint {
+    position: absolute;
+    bottom: 8vh;
+    width: 100%;
+    text-align: center;
+    font-size: 0.9rem;
+    user-select: none;
+    color: currentColor;
+    opacity: 0.85;
+    -webkit-user-select: none;
+  }
+  #fx {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="container" tabindex="0" role="button" aria-label="祝贺红包，点击拆封，长按刮开" aria-live="polite"></div>
+<canvas id="scratch"></canvas>
+<canvas id="fx"></canvas>
+<div id="hint">点击拆封祝福，长按刮开</div>
+<div id="card" role="region" aria-live="polite">
+  <h1 id="sceneTitle"></h1>
+  <p id="message"></p>
+  <div class="sig" id="signature"></div>
+</div>
+
+<script>
+(() => {
+  const scenes = {
+    birthday: {
+      title: "生日快乐！",
+      messages: [
+        "愿你笑颜常开，幸福满满，\n健康平安每一天。",
+        "愿生日的喜悦，\n伴你一年四季。",
+        "新岁焕新颜，\n愿梦都成真。"
+      ],
+      primaryColor: "redgold"
+    },
+    newyear: {
+      title: "新年快乐！",
+      messages: [
+        "新年新气象，\n愿你好运连连。",
+        "年年有今日，\n岁岁有今朝。",
+        "愿你薪火相传，\n幸福永相随。"
+      ],
+      primaryColor: "redgold"
+    },
+    promotion: {
+      title: "恭喜升职！",
+      messages: [
+        "努力终有回报，\n愿前程似锦。",
+        "登高望远，\n未来更加辉煌。",
+        "职位提升，\n梦想照进现实。"
+      ],
+      primaryColor: "morandi"
+    }
+  };
+
+  const relation = "亲爱的你";
+  const sender = "—— 小助手";
+  const sceneKey = "newyear"; // 你可以改成 birthday / promotion / newyear
+  const useMorandi = scenes[sceneKey].primaryColor === "morandi";
+
+  const container = document.getElementById("container");
+  const card = document.getElementById("card");
+  const titleEl = document.getElementById("sceneTitle");
+  const messageEl = document.getElementById("message");
+  const signEl = document.getElementById("signature");
+  const hint = document.getElementById("hint");
+  const scratchCanvas = document.getElementById("scratch");
+  const fxCanvas = document.getElementById("fx");
+  const ctxScratch = scratchCanvas.getContext("2d");
+  const ctxFx = fxCanvas.getContext("2d");
+
+  container.classList.add(useMorandi ? "morandi" : "redgold");
+  titleEl.textContent = scenes[sceneKey].title;
+  const msg = scenes[sceneKey].messages[Math.floor(Math.random() * scenes[sceneKey].messages.length)];
+  messageEl.textContent = `${relation}：\n${msg}`;
+  signEl.textContent = sender;
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    [scratchCanvas, fxCanvas].forEach(c => {
+      c.width = container.clientWidth * dpr;
+      c.height = container.clientHeight * dpr;
+      c.style.width = container.clientWidth + 'px';
+      c.style.height = container.clientHeight + 'px';
+      const ctx = c.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    });
+  }
+  resizeCanvas();
+  window.addEventListener("resize", resizeCanvas);
+
+  let opened = false;
+  let scratching = false;
+  let lastPos = null;
+
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function openCard(e) {
+    if (opened) return;
+    opened = true;
+    container.style.cursor = "default";
+    hint.style.display = "none";
+    card.classList.add("show");
+    startConfetti();
+    scratchCanvas.classList.remove("show");
+  }
+
+  function initScratch() {
+    ctxScratch.clearRect(0, 0, scratchCanvas.width, scratchCanvas.height);
+    ctxScratch.fillStyle = "#aaa";
+    ctxScratch.fillRect(0, 0, scratchCanvas.width, scratchCanvas.height);
+    ctxScratch.globalCompositeOperation = "destination-out";
+    ctxScratch.lineWidth = 40;
+    ctxScratch.lineCap = "round";
+    ctxScratch.lineJoin = "round";
+  }
+
+  function scratchStart(e) {
+    if (opened) return;
+    scratching = true;
+    lastPos = getPos(e);
+    drawScratch(lastPos.x, lastPos.y);
+    e.preventDefault();
+  }
+  function scratchMove(e) {
+    if (!scratching) return;
+    const pos = getPos(e);
+    drawLine(lastPos, pos);
+    lastPos = pos;
+    e.preventDefault();
+  }
+  function scratchEnd(e) {
+    if (!scratching) return;
+    scratching = false;
+    checkScratchPercent();
+    e.preventDefault();
+  }
+
+  function getPos(e) {
+    const rect = scratchCanvas.getBoundingClientRect();
+    const touch = e.touches ? e.touches[0] : e;
+    return {
+      x: (touch.clientX - rect.left) * (scratchCanvas.width / rect.width),
+      y: (touch.clientY - rect.top) * (scratchCanvas.height / rect.height),
+    };
+  }
+
+  function drawScratch(x, y) {
+    ctxScratch.beginPath();
+    ctxScratch.arc(x, y, 25, 0, Math.PI * 2);
+    ctxScratch.fill();
+  }
+  function drawLine(p1, p2) {
+    ctxScratch.beginPath();
+    ctxScratch.moveTo(p1.x, p1.y);
+    ctxScratch.lineTo(p2.x, p2.y);
+    ctxScratch.stroke();
+  }
+
+  function checkScratchPercent() {
+    const imgData = ctxScratch.getImageData(0, 0, scratchCanvas.width, scratchCanvas.height);
+    let total = imgData.data.length / 4;
+    let clearPixels = 0;
+    for (let i = 3; i < imgData.data.length; i += 4){
+      if (imgData.data[i] < 128) clearPixels++;
+    }
+    const clearRatio = clearPixels / total;
+    if (clearRatio > 0.4) {
+      revealByScratch();
+    }
+  }
+
+  function revealByScratch() {
+    openCard();
+    scratchCanvas.classList.remove("show");
+    ctxScratch.clearRect(0, 0, scratchCanvas.width, scratchCanvas.height);
+  }
+
+  let pressTimer = null;
+  function onLongPressStart(e) {
+    if (opened) return;
+    pressTimer = setTimeout(() => {
+      scratchCanvas.classList.add("show");
+      initScratch();
+      hint.style.display = "none";
+    }, 600);
+  }
+  function onLongPressEnd(e) {
+    clearTimeout(pressTimer);
+    if (!scratchCanvas.classList.contains("show")) return;
+    if (!opened) hint.style.display = "none";
+  }
+
+  function randomRange(min, max) {
+    return Math.random() * (max - min) + min;
+  }
+
+  let particles = [];
+  let animationId;
+
+  function startConfetti() {
+    if (reduceMotion) return;
+    particles = [];
+    const count = 60;
+    const w = fxCanvas.width;
+    const h = fxCanvas.height;
+    const colors = useMorandi
+      ? ["#7f7a76", "#a29b97", "#5f5a59", "#bfbab7"]
+      : ["#d4af37", "#b74137", "#ffd700", "#ff6347"];
+    for (let i = 0; i < count; i++) {
+      particles.push({
+        x: w / 2,
+        y: h / 2,
+        vx: randomRange(-3, 3),
+        vy: randomRange(-7, -3),
+        size: randomRange(5, 10),
+        color: colors[i % colors.length],
+        life: 80 + Math.random() * 30,
+        gravity: 0.15
+      });
+    }
+    if (!animationId) animationLoop();
+  }
+
+  function animationLoop() {
+    ctxFx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    particles.forEach(p => {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += p.gravity;
+      p.life--;
+      ctxFx.fillStyle = p.color;
+      ctxFx.globalAlpha = Math.max(p.life / 100, 0);
+      ctxFx.beginPath();
+      ctxFx.ellipse(p.x, p.y, p.size * 0.6, p.size, 0, 0, 2 * Math.PI);
+      ctxFx.fill();
+    });
+    particles = particles.filter(p => p.life > 0);
+    if (particles.length > 0) {
+      animationId = requestAnimationFrame(animationLoop);
+    } else {
+      animationId = null;
+      ctxFx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    }
+  }
+
+  container.addEventListener("click", openCard);
+  container.addEventListener("touchstart", onLongPressStart, { passive: false });
+  container.addEventListener("touchend", onLongPressEnd);
+  container.addEventListener("touchmove", onLongPressEnd);
+
+  scratchCanvas.addEventListener("mousedown", scratchStart);
+  scratchCanvas.addEventListener("mousemove", scratchMove);
+  scratchCanvas.addEventListener("mouseup", scratchEnd);
+  scratchCanvas.addEventListener("mouseleave", scratchEnd);
+
+  scratchCanvas.addEventListener("touchstart", scratchStart, { passive: false });
+  scratchCanvas.addEventListener("touchmove", scratchMove, { passive: false });
+  scratchCanvas.addEventListener("touchend", scratchEnd);
+
+  container.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openCard();
+    }
+  });
+
+  // 初始化刮刮卡画布
+  function resetScratch() {
+    ctxScratch.fillStyle = "#aaa";
+    ctxScratch.fillRect(0, 0, scratchCanvas.width, scratchCanvas.height);
+    ctxScratch.globalCompositeOperation = "destination-out";
+    ctxScratch.lineWidth = 40;
+    ctxScratch.lineCap = "round";
+    ctxScratch.lineJoin = "round";
+  }
+  resetScratch();
+
+  if (useMorandi) {
+    hint.style.color = "var(--morandi-primary)";
+  }
+})();
+</script>
+</body>
+</html>
